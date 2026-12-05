@@ -1,161 +1,196 @@
-# MedClaim Navigator AI
+<div align="center">
+  <h1>MedClaim Navigator AI</h1>
+  <h3>Local Health Insurance Policy Intelligence Platform</h3>
+  <p>
+    An end-to-end, privacy-first AI system for auditing health insurance policy PDFs, comparing coverage terms side-by-side, and generating page-cited claim readiness checklists—powered by Python, Streamlit, LangChain, FAISS, PyMuPDF, and Ollama.
+  </p>
 
-AI-Powered Health Insurance Policy Interpretation,
-Comparison and Claim Assistance System.
+ 
+</div>
 
-## Overview
+---
 
-MedClaim Navigator AI is a locally running AI-powered
-application that helps users understand health insurance
-policy documents using Retrieval-Augmented Generation.
+##  Summary
 
-Users can upload multiple insurance policy PDFs, ask
-questions, compare policies, analyze waiting periods,
-identify exclusions and generate claim document checklists.
+Health insurance policy wordings are dense, legally technical documents where critical exclusions, room-rent sub-limits, waiting periods, and claim submission deadlines are buried across dozens of pages. Sending sensitive medical and policy documents to external cloud LLM APIs also introduces data-privacy risks.
 
-## Technology Stack
+**MedClaim Navigator AI** solves both challenges through a **100% local, zero-cloud-leakage RAG pipeline**:
+* **Verifiable Clause-Level Grounding:** Every extracted rule, coverage limit, and claim requirement is cited directly back to its exact source document and page number (`[filename.pdf, p. X]`).
+* **Multi-Policy Decision Support:** Enables policyholders to audit individual policies, benchmark multiple insurers side-by-side, and generate scenario-specific hospitalisation checklists before admission or claim submission.
+* **Persistent Multi-User Workspace:** Combines local SQLite authentication (`bcrypt` password hashing) with per-user policy repositories and persistent FAISS vector indexing.
 
-- Python
-- Streamlit
-- LangChain
-- FAISS
-- Sentence Transformers
-- PyMuPDF
-- Ollama
-- Llama 3.1
+---
 
-## Features
+## Engineering Highlights & System Architecture
 
-1. Multiple PDF uploads.
-2. PDF text extraction with page numbers.
-3. Text chunking using LangChain.
-4. Sentence Transformer embeddings.
-5. FAISS vector database.
-6. Retrieval-Augmented Generation.
-7. Local Llama 3.1 integration.
-8. Insurance policy question answering.
-9. Multiple policy comparison.
-10. Waiting period analysis.
-11. Exclusion analysis.
-12. Claim document checklist generation.
-13. Source citations.
-14. Retrieval relevance indicators.
+* **Local-First LLM & Embedding Stack:** Runs inference locally via **Ollama (`qwen3:4b`)** paired with **HuggingFace Sentence Transformers (`sentence-transformers/all-MiniLM-L6-v2`)**, ensuring sensitive health insurance PDFs never leave the host machine.
+* **Page-Aware PDF Ingestion & Chunking (`src/pdf_processor.py`):** Extracts text with page-level metadata preservation using **PyMuPDF (`fitz`)** and splits documents via `RecursiveCharacterTextSplitter` (`CHUNK_SIZE=1000`, `CHUNK_OVERLAP=200`) so retrieved chunks retain exact page provenance.
+* **Low-Latency FAISS Vector Retrieval (`src/vector_store.py`, `src/rag_engine.py`):** Indexes dense vector embeddings in **FAISS (`faiss-cpu`)** for sub-second semantic similarity retrieval (`TOP_K=5`) with structured diagnostic telemetry.
+* **Evidence-Enforced Prompt Engineering (`src/prompts.py`, `src/policy_evidence.py`):** Constrains generation strictly to retrieved policy extracts, separates policy-mandated documents from general hospital/TPA guidance, and prevents hallucinated coverage claims.
+* **Modular Multi-Page Application Architecture:** Cleanly decouples authentication (`auth/`), core RAG/comparison/analysis engines (`src/`), and Streamlit UI views (`views/`).
 
-## Installation
+```text
+┌────────────────────┐     ┌──────────────────────┐     ┌─────────────────────────┐
+│  Policy PDFs       │────▶│  PyMuPDF Extractor   │────▶│  RecursiveTextSplitter  │
+│  (data/policies/)  │     │  (Page Metadata)     │     │  (1000 chars / 200 ovl) │
+└────────────────────┘     └──────────────────────┘     └────────────┬────────────┘
+                                                                     │
+┌────────────────────┐     ┌──────────────────────┐     ┌────────────▼────────────┐
+│  Streamlit UI      │◀───▶│  RAG & Analysis      │◀───▶│  FAISS Vector Store     │
+│  (views/ & app.py) │     │  Engines (src/)      │     │  (all-MiniLM-L6-v2)     │
+└─────────┬──────────┘     └──────────┬───────────┘     └─────────────────────────┘
+          │                           │
+          ▼                           ▼
+┌────────────────────┐     ┌──────────────────────┐
+│  SQLite + bcrypt   │     │  Local Ollama LLM    │
+│  (auth/database)   │     │  (qwen3:4b)          │
+└────────────────────┘     └──────────────────────┘
 
-### 1. Clone or download the project
+```
 
-Open the project directory in VS Code.
+---
 
-### 2. Create virtual environment
+## Core Functional Modules
 
-Windows:
+| Module | Key Files | Capabilities |
+| --- | --- | --- |
+| **Policy Analyzer** | `src/policy_analyzer.py`<br>`views/policy_analysis.py` | Audits uploaded policy wording for sum insured, room-rent caps, co-payment clauses, pre-existing disease waiting periods, and permanent exclusions with exact page citations. |
+| **Multi-Policy Comparison** | `src/comparison_engine.py`<br>`views/policy_comparison.py` | Evaluates two or more health insurance policies side-by-side across key financial and clinical coverage parameters to highlight trade-offs. |
+| **AI Claim Assistant** | `src/claim_assistant.py`<br>`views/claim_assistant.py` | Generates structured, scenario-aware checklists (e.g., cashless vs. reimbursement hospitalisation) separating mandatory policy documents, submission deadlines, and TPA verification items. |
+| **Conversational Policy Q&A** | `src/rag_engine.py`<br>`views/ai_assistant.py` | Interactive natural-language Q&A grounded strictly in the user's indexed policy corpus with diagnostic latency tracking. |
+| **Policy Vault & Auth** | `auth/authentication.py`<br>`auth/database.py`<br>`views/my_policies.py` | Secure registration and login (`bcrypt` hashing + SQLite persistence), user profile management, and personal policy library management. |
 
-    python -m venv venv
+---
 
-Activate:
+## Repository Structure
 
-    venv\Scripts\activate
+```text
+MedClaim-Navigator-AI/
+├── assets/
+│   └── styles.css              # Custom Streamlit UI styling
+├── auth/
+│   ├── authentication.py       # Session management and bcrypt credential verification
+│   └── database.py             # SQLite schema initialization and user/policy persistence
+├── src/
+│   ├── claim_assistant.py      # Scenario-based claim checklist and deadline generator
+│   ├── comparison_engine.py    # Cross-policy structured comparison pipeline
+│   ├── pdf_processor.py        # PyMuPDF text extraction and metadata-preserving chunking
+│   ├── policy_analyzer.py      # Automated clause and exclusion extraction engine
+│   ├── policy_evidence.py      # Citation formatting and retrieved context verification
+│   ├── prompts.py              # Domain-specific system prompts with strict grounding rules
+│   ├── rag_engine.py           # LangChain + FAISS + Ollama retrieval-generation orchestrator
+│   ├── utils.py                # Shared helper utilities
+│   └── vector_store.py         # FAISS index creation, persistence, and similarity search
+├── views/
+│   ├── ai_assistant.py         # Interactive RAG chat interface
+│   ├── claim_assistant.py      # Claim readiness workflow UI
+│   ├── common.py               # Shared navigation and UI components
+│   ├── dashboard.py            # User overview and quick-action metrics
+│   ├── home.py                 # Authenticated workspace landing view
+│   ├── landing.py              # Public product overview page
+│   ├── login.py / signup.py    # Authentication views
+│   ├── my_policies.py          # Policy PDF upload and document management
+│   ├── policy_analysis.py      # Single-policy audit report view
+│   ├── policy_comparison.py    # Multi-policy comparison matrix view
+│   └── profile.py / settings.py# User account and runtime RAG parameter settings
+├── app.py                      # Main Streamlit application entry point
+├── config.py                   # Centralized environment and model configuration loader
+├── requirements.txt            # Python package dependencies
+├── .env.example                # Template for local environment variables
+├── .gitignore                  # Excludes .env, venv/, local SQLite DB, PDFs, and FAISS binaries
+└── LICENSE                     # MIT License
 
-### 3. Install dependencies
+```
 
-    pip install -r requirements.txt
+---
 
-### 4. Install Ollama
+## Local Installation & Setup
 
-Download Ollama:
+### Prerequisites
 
-https://ollama.com/download
+* **Python 3.10+**
+* **[Ollama](https://ollama.com/)** installed and running locally
 
-### 5. Download Llama 3.1
+### Step-by-Step Setup
 
-Run:
+1. **Pull the Local LLM Model via Ollama:**
+```bash
+ollama pull qwen3:4b
 
-    ollama pull llama3.1:8b
+```
 
-### 6. Start Ollama
 
-    ollama serve
+*(Ensure the Ollama service is active at `http://localhost:11434`.)*
+2. **Clone the Repository:**
+```bash
+git clone https://github.com/archana-o-p/MedClaim-Navigator-AI.git
+cd MedClaim-Navigator-AI
 
-If Ollama is already running as a background service,
-you do not need to start it again.
+```
 
-### 7. Run the application
 
-    streamlit run app.py
+3. **Create & Activate a Virtual Environment:**
+```bash
+# Windows (PowerShell)
+python -m venv venv
+.\venv\Scripts\Activate.ps1
 
-The application will open in your browser.
+# macOS / Linux
+python3 -m venv venv
+source venv/bin/activate
 
-## Usage
+```
 
-1. Upload one or more health insurance PDFs.
-2. Save the uploaded documents.
-3. Click Build / Rebuild FAISS Knowledge Base.
-4. Wait for embedding generation.
-5. Open Ask AI.
-6. Ask insurance-related questions.
-7. Explore policy comparison and analysis.
-8. Generate claim document checklists.
 
-## Project Architecture
+4. **Install Dependencies:**
+```bash
+pip install -r requirements.txt
 
-PDF Processing
-    |
-    v
-Text Extraction
-    |
-    v
-Text Chunking
-    |
-    v
-Sentence Transformer Embeddings
-    |
-    v
-FAISS Vector Database
-    |
-    v
-Relevant Document Retrieval
-    |
-    v
-LangChain Prompt
-    |
-    v
-Ollama Llama 3.1
-    |
-    v
-Answer with Source Citations
+```
 
-## Privacy
 
-The language model runs locally through Ollama.
-Uploaded policy documents and the FAISS index are
-stored locally.
+5. **Configure Environment Variables:**
+Copy `.env.example` to `.env` and adjust parameters if needed:
+```bash
+cp .env.example .env
 
-The first-time embedding model download requires
-internet connectivity.
+```
 
-## Limitations
 
-- Scanned PDFs require OCR.
-- Retrieval relevance indicators are heuristic.
-- AI-generated answers must be verified.
-- Policy wording may contain complex exceptions.
-- Claim approval is determined by the insurer.
+```env
+OLLAMA_MODEL=qwen3:4b
+OLLAMA_BASE_URL=http://localhost:11434
+EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
+CHUNK_SIZE=1000
+CHUNK_OVERLAP=200
+TOP_K=5
 
-## Future Enhancements
+```
 
-- OCR support.
-- Advanced policy comparison tables.
-- User authentication.
-- Policy recommendation engine.
-- Claim eligibility analysis.
-- Exportable PDF reports.
-- Multilingual support.
-- Advanced evaluation metrics.
 
-## Disclaimer
+6. **Launch the Application:**
+```bash
+streamlit run app.py
 
-This project is developed for academic and
-educational purposes. It does not replace
-professional insurance advice or the insurer's
-official claim assessment.
+```
+
+
+Open `http://localhost:8501` in your browser, create an account, upload one or more health insurance policy PDFs, and start analyzing.
+
+---
+
+## Future Roadmap
+
+* **Hybrid Dense + Lexical Retrieval:** Combine FAISS dense vector search with BM25 keyword retrieval and Cross-Encoder reranking to improve exact-match accuracy on medical procedure codes and numeric sub-limits.
+* **Automated Evaluation Suite:** Add RAGAS-based faithfulness, context precision, and answer relevance benchmarks across a golden dataset of Indian health insurance policy wordings.
+* **Table-Aware PDF Parsing:** Integrate structured table extraction (`pdfplumber` / layout-aware chunking) for complex room-rent slabs and day-care procedure schedules.
+
+---
+
+## Author & License
+
+**Archana O P**
+
+GitHub: [@archana-o-p](https://github.com/archana-o-p)
+
+Distributed under the **MIT License**. See [`LICENSE`](LICENSE) for more information.
